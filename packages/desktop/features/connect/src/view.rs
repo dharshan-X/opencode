@@ -28,7 +28,7 @@ const DESCRIPTION: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.
 /// sign-ins live in the MCPs dialog (`providers/connect/dialog.tsx:288,316`, `opencode#66897`).
 /// Go is listed only with a saved Go key, before OpenCode (`providers/connect/dialog.tsx`, `#65466`).
 // `packages/app/src/providers/catalog/order.ts` (`opencode#66736`).
-const POPULAR: [&str; 10] = ["opencode-go", "opencode", "google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google", "openrouter", "vercel"];
+const POPULAR: [&str; 11] = ["opencode-go", "opencode", "google-ai-plan", "antigravity-acp", "openai", "anthropic", "claude-agent", "github-copilot", "google", "openrouter", "vercel"];
 
 /// Claude Agent is its own provider, but people look for a Claude plan under Anthropic, so the
 /// lists of providers to connect show it there (`providers/catalog/order.ts` `listedUnder`,
@@ -41,9 +41,10 @@ pub(crate) fn listed_under(id: &str) -> Option<&'static str> {
 
 /// Extra search terms for providers people look up by a related product name, without changing
 /// the displayed label.
-const SEARCH_TERMS: [(&str, &[&str]); 2] = [
+const SEARCH_TERMS: [(&str, &[&str]); 3] = [
     ("opencode", &["console", "go", "zen", "plus", "account"]),
     ("google-ai-plan", &["antigravity", "agy", "gemini"]),
+    ("antigravity-acp", &["antigravity", "agy", "pro", "google"]),
 ];
 
 fn search_terms(id: &str) -> &'static [&'static str] {
@@ -60,6 +61,7 @@ fn provider_note(id: &str) -> Option<&'static str> {
     match id {
         "opencode-go" => Some(opencode_i18n::t!("dialog.provider.opencodeGo.tagline")),
         "claude-agent" => Some(opencode_i18n::t!("dialog.provider.claudeAgent.note")),
+        "antigravity-acp" => Some(opencode_i18n::t!("rune.dialog.provider.antigravityAcp.note")),
         _ => None,
     }
 }

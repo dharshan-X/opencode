@@ -8,6 +8,7 @@ import {
 } from "./provider/attribution.js"
 import { AzurePlugin } from "./provider/azure.js"
 import { BifrostPlugin } from "./provider/bifrost.js"
+import { AntigravityAcpPlugin } from "./provider/antigravity-acp/index.js"
 import { ChatGPTPlugin } from "./provider/chatgpt.js"
 import { ClaudeAgentPlugin } from "./provider/claude-agent/index.js"
 import { ClaudeContextCapsPlugin } from "./provider/claude-context-caps.js"
@@ -78,4 +79,5 @@ export const ProviderPlugins: PluginInternal.InternalPlugin[] = [
   ZenmuxPlugin,
   ClaudeContextCapsPlugin,
   ClaudeAgentPlugin,
+  AntigravityAcpPlugin,
 ]

@@ -1,14 +1,24 @@
 //! Claude Agent's setup step: the check of `claude`, its timeout and the confirming read.
 
 use super::connect::finish;
-use super::{ClaudePhase, Dialog, Effect, Event, Provider, ReturnTo, Step, Transition, with_step, wrap};
+use super::{ClaudePhase, Dialog, Effect, Event, ExternalCliKind, Provider, ReturnTo, Step, Transition, with_step, wrap};
 use crate::machine::{self as conn, Event as ConnEvent, State as Conn};
 
-pub(super) fn claude(d: &Dialog, p: &Provider, back: ReturnTo, phase: &ClaudePhase, connect: &Conn, e: Event) -> Transition {
-    let set = |phase: ClaudePhase, effects: Vec<Effect>| (with_step(d, p, Step::Claude { back, phase, connect: connect.clone() }), effects);
+pub(super) fn claude(
+    d: &Dialog,
+    p: &Provider,
+    kind: ExternalCliKind,
+    back: ReturnTo,
+    phase: &ClaudePhase,
+    connect: &Conn,
+    e: Event,
+) -> Transition {
+    let set = |phase: ClaudePhase, effects: Vec<Effect>| {
+        (with_step(d, p, Step::ExternalCli { kind, back, phase, connect: connect.clone() }), effects)
+    };
     let same = (d.clone(), vec![]);
     match e {
-        // Connecting again is what makes the server check `claude` again.
+        // Connecting again is what makes the server check the CLI again.
         Event::ClaudeCheck { replacing } => {
             if claude_checking(phase, connect) || matches!(connect, Conn::Loading { .. }) {
                 return same;
@@ -18,7 +28,7 @@ pub(super) fn claude(d: &Dialog, p: &Provider, back: ReturnTo, phase: &ClaudePha
             if next == *connect {
                 return same;
             }
-            let step = Step::Claude { back, phase: ClaudePhase::Starting { check, replacing }, connect: next };
+            let step = Step::ExternalCli { kind, back, phase: ClaudePhase::Starting { check, replacing }, connect: next };
             (Dialog { attempt: check, ..with_step(d, p, step) }, wrap(d.session, &p.id, effects))
         }
         Event::ClaudeStatus { problem, models } => match phase {
@@ -30,7 +40,10 @@ pub(super) fn claude(d: &Dialog, p: &Provider, back: ReturnTo, phase: &ClaudePha
                 if matches!(phase, ClaudePhase::Confirming { .. }) || !models {
                     return same;
                 }
-                set(ClaudePhase::Confirming { check: *check }, vec![Effect::ClaudeConfirm { session: d.session, check: *check }])
+                set(
+                    ClaudePhase::Confirming { check: *check },
+                    vec![Effect::ClaudeConfirm { kind, session: d.session, check: *check }],
+                )
             }
             _ => same,
         },

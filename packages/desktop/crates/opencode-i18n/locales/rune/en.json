@@ -1026,5 +1026,13 @@
   "rune.settings.devices.removing": "Removing…",
   "rune.settings.devices.removeConfirm.body": "This device will be disconnected immediately and will need to be paired again.",
   "rune.settings.devices.removeConfirm.currentBody": "This is the device you are currently using. Removing it will disconnect this session immediately.",
-  "rune.settings.devices.removeConfirm.legacyBody": "This older client will be disconnected immediately and will need to be paired again."
+  "rune.settings.devices.removeConfirm.legacyBody": "This older client will be disconnected immediately and will need to be paired again.",
+  "rune.dialog.provider.antigravityAcp.note": "Powered by agy acp (Google AI Pro/Ultra)",
+  "rune.provider.connect.antigravityAcp.checkAgain": "Check again",
+  "rune.provider.connect.antigravityAcp.checking": "Checking Antigravity CLI",
+  "rune.provider.connect.antigravityAcp.connect": "Connect",
+  "rune.provider.connect.antigravityAcp.description": "Use your Google AI Pro or Ultra account through the unmodified local Antigravity CLI (`agy acp`). Install `agy` and sign in first.",
+  "rune.provider.connect.antigravityAcp.install": "Setup docs",
+  "rune.provider.connect.antigravityAcp.signIn.command": "Sign-in command",
+  "rune.provider.connect.antigravityAcp.timeout": "Couldn't confirm that Antigravity CLI is ready. Make sure `agy` is installed and signed in, then check again."
 }

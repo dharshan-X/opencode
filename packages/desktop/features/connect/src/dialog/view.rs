@@ -2,7 +2,7 @@
 
 use opencode_kit::integration::MethodKind;
 
-use super::{AccountAction, CONSOLE, ClaudePhase, CopiedKind, Dialog, Step, claude_checking};
+use super::{AccountAction, CONSOLE, ClaudePhase, CopiedKind, Dialog, ExternalCliKind, Step, claude_checking};
 use crate::machine::{self as conn, Screen, State as Conn};
 
 /// Which frame the step uses: the searchable list, the models, the accounts, or a provider step.
@@ -29,7 +29,7 @@ pub enum Body {
     Picker,
     Models,
     Accounts { can_add: bool, identity: Option<String> },
-    Claude { checking: bool, can_check: bool, timed_out: bool },
+    ExternalCli { kind: ExternalCliKind, checking: bool, can_check: bool, timed_out: bool },
     NoModels { pending: bool, refreshing: bool },
     Browser { copied: Option<CopiedKind> },
     /// OpenCode's first screen: the account sign-in, with its API key as the way out (`dialog-machine.ts`, `opencode#66850`).
@@ -50,7 +50,8 @@ pub fn body(d: &Dialog) -> Body {
             Body::Accounts { can_add, identity }
         }
         _ if matches!(p.step.connect(), Some(Conn::Failed(..) | Conn::LoadFailed { .. })) => Body::Screen(Screen::Failed),
-        Step::Claude { phase, connect, .. } => Body::Claude {
+        Step::ExternalCli { kind, phase, connect, .. } => Body::ExternalCli {
+            kind: *kind,
             checking: claude_checking(phase, connect),
             can_check: !matches!(connect, Conn::Loading { .. }),
             timed_out: matches!(phase, ClaudePhase::TimedOut { .. }),
