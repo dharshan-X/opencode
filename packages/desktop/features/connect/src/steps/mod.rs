@@ -151,7 +151,7 @@ pub fn body<H: ConnectHost + 'static>(s: &H, p: &Pal, frame: Frame) -> El {
             #[cfg(target_arch = "wasm32")]
             { crate::accounts_split::view(s, p, can_add, identity.as_deref()) }
         }
-        Body::Claude { checking, can_check, timed_out } => claude(s, p, checking, can_check, timed_out),
+        Body::ExternalCli { kind, checking, can_check, timed_out } => claude(s, p, kind, checking, can_check, timed_out),
         Body::NoModels { pending, refreshing } => no_models::<H>(p, pending, refreshing),
         Body::Browser { copied } => auth::browser(s, p, copied),
         Body::ConsoleStart { sign_in, api_key } => console_start::<H>(p, sign_in, api_key),
@@ -382,22 +382,31 @@ fn build_no_models_layout(p: &Pal, pending: bool, open_again: Option<El>, refres
 }
 
 #[inline(never)]
-fn claude_setup_info(s: &dyn ConnectHost, timed_out: bool) -> (Option<String>, bool, String) {
-    let problem = catalog::dialog_integration_of(s, dialog::CLAUDE)
+fn claude_setup_info(s: &dyn ConnectHost, kind: dialog::ExternalCliKind, timed_out: bool) -> (Option<String>, bool, String) {
+    let provider_id = kind.provider_id();
+    let problem = catalog::dialog_integration_of(s, provider_id)
         .and_then(|i| i.accounts().first().and_then(|a| a.status.clone()));
+    let timeout = match kind {
+        dialog::ExternalCliKind::Claude => opencode_i18n::t!("provider.connect.claudeAgent.timeout"),
+        dialog::ExternalCliKind::Antigravity => opencode_i18n::t!("rune.provider.connect.antigravityAcp.timeout"),
+    };
     let words = problem
         .as_ref()
         .map(|st| st.message.clone())
-        .or_else(|| timed_out.then(|| opencode_i18n::t!("provider.connect.claudeAgent.timeout").to_owned()));
-    let again = crate::accounts_of(s, dialog::CLAUDE).count > 0;
-    let url = problem.and_then(|st| st.url).unwrap_or_else(|| "https://code.claude.com/docs/en/setup".into());
+        .or_else(|| timed_out.then(|| timeout.to_owned()));
+    let again = crate::accounts_of(s, provider_id).count > 0;
+    let default_url = match kind {
+        dialog::ExternalCliKind::Claude => "https://code.claude.com/docs/en/setup",
+        dialog::ExternalCliKind::Antigravity => "https://antigravity.google/docs/ide/extensions/acp/",
+    };
+    let url = problem.and_then(|st| st.url).unwrap_or_else(|| default_url.into());
     (words, again, url)
 }
 
 #[inline(never)]
-fn build_claude_layout(p: &Pal, words: Option<String>, cmd_field: El, install: El, primary: El) -> El {
-    let mut e = col().key("claude-agent-setup").px(8.0).gap(20.0)
-        .child(step_text(p, opencode_i18n::t!("provider.connect.claudeAgent.description").into()));
+fn build_claude_layout(p: &Pal, key: &'static str, description: &'static str, words: Option<String>, cmd_field: El, install: El, primary: El) -> El {
+    let mut e = col().key(key).px(8.0).gap(20.0)
+        .child(step_text(p, description.into()));
     if let Some(w) = words {
         e = e.child(
             row().gap(8.0)
@@ -408,37 +417,55 @@ fn build_claude_layout(p: &Pal, words: Option<String>, cmd_field: El, install: E
     e.child(cmd_field).child(ui::step_actions().child(install).child(primary))
 }
 
-fn claude<H: ConnectHost + 'static>(s: &H, p: &Pal, checking: bool, can_check: bool, timed_out: bool) -> El {
-    let (words, again, url) = claude_setup_info(s, timed_out);
-    let cmd_field = auth::copy_field::<H>(
-        p, "claude-command", None, Some(opencode_i18n::t!("provider.connect.claudeAgent.signIn.command")), None, "claude auth login".into(),
-    );
-    let install = ui::button(opencode_i18n::t!("provider.connect.claudeAgent.install"), ButtonVariant::Ghost)
+fn claude<H: ConnectHost + 'static>(s: &H, p: &Pal, kind: dialog::ExternalCliKind, checking: bool, can_check: bool, timed_out: bool) -> El {
+    let (words, again, url) = claude_setup_info(s, kind, timed_out);
+    let (setup_key, cmd_key, description, cmd_label, cmd_text, install_label, checking_label, check_again_label, connect_label) = match kind {
+        dialog::ExternalCliKind::Claude => (
+            "claude-agent-setup",
+            "claude-command",
+            opencode_i18n::t!("provider.connect.claudeAgent.description"),
+            opencode_i18n::t!("provider.connect.claudeAgent.signIn.command"),
+            "claude auth login",
+            opencode_i18n::t!("provider.connect.claudeAgent.install"),
+            opencode_i18n::t!("provider.connect.claudeAgent.checking"),
+            opencode_i18n::t!("provider.connect.claudeAgent.checkAgain"),
+            opencode_i18n::t!("provider.connect.claudeAgent.connect"),
+        ),
+        dialog::ExternalCliKind::Antigravity => (
+            "antigravity-acp-setup",
+            "antigravity-command",
+            opencode_i18n::t!("rune.provider.connect.antigravityAcp.description"),
+            opencode_i18n::t!("rune.provider.connect.antigravityAcp.signIn.command"),
+            "agy acp --login",
+            opencode_i18n::t!("rune.provider.connect.antigravityAcp.install"),
+            opencode_i18n::t!("rune.provider.connect.antigravityAcp.checking"),
+            opencode_i18n::t!("rune.provider.connect.antigravityAcp.checkAgain"),
+            opencode_i18n::t!("rune.provider.connect.antigravityAcp.connect"),
+        ),
+    };
+    let cmd_field = auth::copy_field::<H>(p, cmd_key, None, Some(cmd_label), None, cmd_text.into());
+    let install = ui::button(install_label, ButtonVariant::Ghost)
         .on_press(move |s: &mut H, tx: &mut Tx| open_url(s, &url, tx))
         .build(&kit(p));
     let primary = if checking {
-        auth::wait_button(p, opencode_i18n::t!("provider.connect.claudeAgent.checking")).key("claude-checking")
+        auth::wait_button(p, checking_label).key("claude-checking")
     } else {
-        let submit_label = if again {
-            opencode_i18n::t!("provider.connect.claudeAgent.checkAgain")
-        } else {
-            opencode_i18n::t!("provider.connect.claudeAgent.connect")
-        };
+        let submit_label = if again { check_again_label } else { connect_label };
         opencode_ui::widgets::not_allowed(
             ui::button(submit_label, ButtonVariant::Submit)
                 .disabled(!can_check)
-                .on_press(|s: &mut H, tx: &mut Tx| trigger_claude_check(s, tx))
+                .on_press(move |s: &mut H, tx: &mut Tx| trigger_claude_check(s, kind, tx))
                 .build(&kit(p))
                 .key("connect-submit"),
             !can_check,
         )
     };
-    build_claude_layout(p, words, cmd_field, install, primary)
+    build_claude_layout(p, setup_key, description, words, cmd_field, install, primary)
 }
 
-fn trigger_claude_check(host: &mut dyn ConnectHost, tx: &mut Tx) {
+fn trigger_claude_check(host: &mut dyn ConnectHost, kind: dialog::ExternalCliKind, tx: &mut Tx) {
     tx.instant();
-    let replacing = catalog::dialog_integration_of(host, dialog::CLAUDE)
+    let replacing = catalog::dialog_integration_of(host, kind.provider_id())
         .map(|i| i.accounts().iter().map(|a| a.id.clone()).collect())
         .unwrap_or_default();
     crate::connect_event(host, Event::ClaudeCheck { replacing }, tx);

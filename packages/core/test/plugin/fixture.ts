@@ -39,6 +39,7 @@ import { ProviderRefresh } from "@opencode/core/plugin/provider/refresh"
 import { Provider } from "@opencode/core/provider"
 import { PushList } from "@opencode/core/push/list"
 import { PushSender } from "@opencode/core/push/sender"
+import { AcpAgent } from "@opencode/core/session/acp-agent"
 import { Session } from "@opencode/core/session"
 import { SessionInbox } from "@opencode/core/session/inbox"
 import { SessionRunnerModel } from "@opencode/core/session/runner/model"
@@ -156,6 +157,7 @@ export const makePluginTestLayer = (
       KV.node,
       Machines.node,
       Mcp.node,
+      AcpAgent.node,
       SessionInbox.node,
       Session.node,
       SessionRunnerModel.node,

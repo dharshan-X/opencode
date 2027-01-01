@@ -125,6 +125,7 @@
     "miniflare": "4.20260708.1"
   },
   "dependencies": {
+    "@agentclientprotocol/sdk": "catalog:",
     "@ai-sdk/provider": "3.0.19",
     "@effect/platform-node": "catalog:",
     "@effect/platform-node-shared": "catalog:",

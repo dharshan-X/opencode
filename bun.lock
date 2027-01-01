@@ -61,7 +61,7 @@
         "opencode2": "./bin/opencode2.cjs",
       },
       "dependencies": {
-        "@agentclientprotocol/sdk": "1.6.0",
+        "@agentclientprotocol/sdk": "catalog:",
         "@clack/core": "1.0.0-alpha.1",
         "@clack/prompts": "1.0.0-alpha.1",
         "@effect/platform-node": "catalog:",
@@ -178,6 +178,7 @@
       "name": "@opencode/core",
       "version": "2.7.0",
       "dependencies": {
+        "@agentclientprotocol/sdk": "catalog:",
         "@ai-sdk/provider": "3.0.19",
         "@anomaly/p2p": "0.3.0",
         "@effect/platform-node": "catalog:",
@@ -853,6 +854,7 @@
     "ws": "8.23.0",
   },
   "catalog": {
+    "@agentclientprotocol/sdk": "1.6.0",
     "@anomaly/tear": "0.3.1",
     "@anomaly/tear-browser": "0.3.1",
     "@cloudflare/workers-types": "4.20251008.0",

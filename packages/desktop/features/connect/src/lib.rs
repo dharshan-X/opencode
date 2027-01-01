@@ -694,7 +694,7 @@ pub fn catalogs_changed_on(host: &mut dyn ConnectHost, server: &ServerKey, tx: &
         .and_then(|o| o.dialog.provider.as_ref())
         .map(|p| (
             p.id.clone(),
-            matches!(p.step, Step::Claude { .. }),
+            matches!(p.step, Step::ExternalCli { .. }),
             matches!(p.step.connect(), Some(machine::State::LoadFailed { .. })),
         ))
     else {

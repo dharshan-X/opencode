@@ -11,6 +11,7 @@ import { Environment } from "../../environment/index.js"
 import { Flag } from "../../flag.js"
 import { LocationLifecycle } from "../../location-lifecycle.js"
 import { Environments } from "../../environments.js"
+import { AcpAgent } from "../acp-agent.js"
 import { SessionCwd } from "../cwd.js"
 import { InstructionState } from "../instruction-state.js"
 import { SessionCompaction } from "../compaction.js"
@@ -70,6 +71,7 @@ const layer = Layer.effect(
     const flags = yield* Flag.Service
     const lifecycle = yield* LocationLifecycle.Service
     const store = yield* SessionStore.Service
+    const acpAgents = yield* AcpAgent.Service
     const context = yield* SessionContext.Service
     const modelTransport = yield* SessionModelTransport.Service
     const db = (yield* Database.Service).db
@@ -334,6 +336,19 @@ const layer = Layer.effect(
             Effect.flatMap(retryAttempt === undefined ? loadContext : context.load),
           ))
         initial = undefined
+        const acp = yield* acpAgents.get(checked.model.ref.providerID)
+        if (acp) {
+          return yield* acp.runStep({
+            session: checked.session,
+            agent: checked.agent,
+            model: checked.model,
+            messages: checked.messages,
+            cwd: yield* cwd.current(sessionID),
+            assistantMessageID,
+            interruption,
+            stopReason,
+          })
+        }
         const checkedEstimate = SessionCompaction.estimatePrompt(checked)
         const compacted = yield* compaction.compact({ reason: "auto", context: checked, estimate: checkedEstimate })
         if (compacted.status === "failed") return yield* new StepFailedError({ error: compacted.error })
@@ -657,6 +672,7 @@ export const node = makeLocationNode({
     SessionContext.node,
     SessionModelTransport.node,
     SessionStore.node,
+    AcpAgent.node,
     SessionInbox.node,
     SessionCompaction.node,
     Plugin.node,

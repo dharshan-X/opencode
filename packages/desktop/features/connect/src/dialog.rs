@@ -21,8 +21,32 @@ pub use self::view::{Body, Frame, body, frame};
 /// The OpenCode Console account is the `opencode` integration.
 pub const CONSOLE: &str = "opencode";
 pub const CLAUDE: &str = "claude-agent";
-/// `claude` gets 30 s to start and 30 more to read each model's context size.
+pub const ANTIGRAVITY: &str = "antigravity-acp";
+/// External CLIs get 30 s to start and 30 more to probe available models.
 pub const CLAUDE_CHECK_TIMEOUT_S: f64 = 65.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalCliKind {
+    Claude,
+    Antigravity,
+}
+
+impl ExternalCliKind {
+    pub fn from_provider(id: &str) -> Option<Self> {
+        match id {
+            CLAUDE => Some(Self::Claude),
+            ANTIGRAVITY => Some(Self::Antigravity),
+            _ => None,
+        }
+    }
+
+    pub fn provider_id(self) -> &'static str {
+        match self {
+            Self::Claude => CLAUDE,
+            Self::Antigravity => ANTIGRAVITY,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReturnTo {
@@ -62,7 +86,7 @@ pub enum CopiedKind {
 pub enum Step {
     Accounts { action: AccountAction, connect: Conn },
     Connect { back: ReturnTo, copied: Option<(String, CopiedKind)>, connect: Conn },
-    Claude { back: ReturnTo, phase: ClaudePhase, connect: Conn },
+    ExternalCli { kind: ExternalCliKind, back: ReturnTo, phase: ClaudePhase, connect: Conn },
     /// A Console workspace with no models yet; `pending` when its providers hadn't loaded.
     NoModels { back: ReturnTo, pending: bool, connect: Conn },
     Models,
@@ -71,7 +95,7 @@ pub enum Step {
 impl Step {
     pub fn connect(&self) -> Option<&Conn> {
         match self {
-            Self::Accounts { connect, .. } | Self::Connect { connect, .. } | Self::Claude { connect, .. } | Self::NoModels { connect, .. } => Some(connect),
+            Self::Accounts { connect, .. } | Self::Connect { connect, .. } | Self::ExternalCli { connect, .. } | Self::NoModels { connect, .. } => Some(connect),
             Self::Models => None,
         }
     }
@@ -80,7 +104,7 @@ impl Step {
         match self.clone() {
             Self::Accounts { action, .. } => Self::Accounts { action, connect: c },
             Self::Connect { back, copied, .. } => Self::Connect { back, copied, connect: c },
-            Self::Claude { back, phase, .. } => Self::Claude { back, phase, connect: c },
+            Self::ExternalCli { kind, back, phase, .. } => Self::ExternalCli { kind, back, phase, connect: c },
             Self::NoModels { back, pending, .. } => Self::NoModels { back, pending, connect: c },
             Self::Models => Self::Models,
         }
@@ -88,7 +112,7 @@ impl Step {
 
     fn back(&self) -> ReturnTo {
         match self {
-            Self::Connect { back, .. } | Self::Claude { back, .. } | Self::NoModels { back, .. } => *back,
+            Self::Connect { back, .. } | Self::ExternalCli { back, .. } | Self::NoModels { back, .. } => *back,
             _ => ReturnTo::Picker,
         }
     }
@@ -180,7 +204,7 @@ pub enum Effect {
     AccountRemove { session: u32, attempt: u32, provider: String, account: String, last: bool },
     ClaudeReplace(Vec<String>),
     ClaudeTimer { session: u32, check: u32 },
-    ClaudeConfirm { session: u32, check: u32 },
+    ClaudeConfirm { kind: ExternalCliKind, session: u32, check: u32 },
     /// Shows every model the connection offers in the model list.
     Reveal(String),
     Connected(String),
@@ -252,10 +276,10 @@ pub fn transition(d: &Dialog, event: Event) -> Transition {
                 let (_, effects) = conn::transition(&Conn::Disposed, event);
                 return same(wrap(d.session, &p.id, effects));
             };
-            // The accounts list and Claude Agent's setup wait for the user, even with one method.
+            // The accounts list and external CLI setups wait for the user, even with one method.
             let event = match event {
                 ConnEvent::Loaded { attempt, catalog, .. } => {
-                    ConnEvent::Loaded { attempt, catalog, manual: matches!(p.step, Step::Accounts { .. } | Step::Claude { .. }) }
+                    ConnEvent::Loaded { attempt, catalog, manual: matches!(p.step, Step::Accounts { .. } | Step::ExternalCli { .. }) }
                 }
                 e => e,
             };
@@ -268,7 +292,7 @@ pub fn transition(d: &Dialog, event: Event) -> Transition {
                 #[cfg(target_arch = "wasm32")]
                 { crate::accounts_split::transition(d, p, action, connect, e) }
             }
-            Step::Claude { back, phase, connect } => claude(d, p, *back, phase, connect, e),
+            Step::ExternalCli { kind, back, phase, connect } => claude(d, p, *kind, *back, phase, connect, e),
             Step::Models => models(d, p, e),
             Step::Connect { back, connect, .. } => match e {
                 Event::Copied { session, attempt_id, kind }
@@ -294,16 +318,16 @@ fn current(d: &Dialog, session: u32) -> bool {
 
 /// The first step: a healthy connected provider picked from the list shows its accounts.
 fn entry(provider: &str, from_picker: bool, accounts: &Accounts, connect: Conn) -> Step {
-    let claude = provider == CLAUDE;
-    if from_picker && accounts.count > 0 && !(claude && accounts.problem) {
+    let external = ExternalCliKind::from_provider(provider).is_some();
+    if from_picker && accounts.count > 0 && !(external && accounts.problem) {
         return Step::Accounts { action: AccountAction::Idle, connect };
     }
     fresh(provider, ReturnTo::Picker, connect)
 }
 
 fn fresh(provider: &str, back: ReturnTo, connect: Conn) -> Step {
-    if provider == CLAUDE {
-        return Step::Claude { back, phase: ClaudePhase::Idle, connect };
+    if let Some(kind) = ExternalCliKind::from_provider(provider) {
+        return Step::ExternalCli { kind, back, phase: ClaudePhase::Idle, connect };
     }
     Step::Connect { back, copied: None, connect }
 }
@@ -324,7 +348,7 @@ pub fn back_target(d: &Dialog) -> Option<BackTarget> {
         Step::Models => None,
         Step::Accounts { .. } => picker,
         Step::NoModels { .. } => Some(BackTarget::Methods),
-        Step::Claude { back, .. } => {
+        Step::ExternalCli { back, .. } => {
             if *back == ReturnTo::Accounts && p.accounts.count > 0 {
                 Some(BackTarget::Accounts)
             } else {
@@ -390,9 +414,9 @@ fn synced(d: &Dialog, p: &Provider, accounts: Accounts) -> Transition {
     (Dialog { provider: Some(Provider { step, ..next }), ..d.clone() }, vec![])
 }
 
-/// Accounts that ran out, or a Claude Agent login that broke, leave the list for the setup.
+/// Accounts that ran out, or a broken external CLI login, leave the list for the setup.
 pub(crate) fn after_accounts(p: &Provider, action: AccountAction, connect: Conn) -> Step {
-    if p.accounts.count == 0 || (p.id == CLAUDE && p.accounts.problem) {
+    if p.accounts.count == 0 || (ExternalCliKind::from_provider(&p.id).is_some() && p.accounts.problem) {
         return fresh(&p.id, ReturnTo::Picker, connect);
     }
     Step::Accounts { action, connect }

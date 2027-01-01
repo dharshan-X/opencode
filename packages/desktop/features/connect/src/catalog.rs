@@ -427,6 +427,7 @@ pub enum SyncAfter {
         attempt: u32,
     },
     ClaudeConfirm {
+        kind: crate::dialog::ExternalCliKind,
         session: u32,
         check: u32,
     },

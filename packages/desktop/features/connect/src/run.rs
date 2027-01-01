@@ -17,7 +17,7 @@ use serde_json::Value;
 pub use self::catalog_jobs::{CatalogReply, CatalogRequest, apply_catalog_reply_on, execute_catalog_request};
 use self::catalog_jobs::{CONSOLE_SETTLE_TRIES, dialog_matches, finish_refresh_connection, refresh_connection, settle_account};
 use crate::catalog::{self, CatalogRead, SyncAfter};
-use crate::dialog::{CLAUDE, CLAUDE_CHECK_TIMEOUT_S, CONSOLE, Effect, Event, Snapshot};
+use crate::dialog::{CLAUDE_CHECK_TIMEOUT_S, CONSOLE, Effect, Event, Snapshot};
 use crate::machine::{Catalog, Effect as SignIn, Event as Answer, Outcome, Signin};
 use crate::picker_reads::{self, PickerList, PickerRead};
 use crate::ConnectHost;
@@ -328,12 +328,13 @@ pub fn apply_reply_on(host: &mut dyn ConnectHost, reply_server: &ServerKey, repl
                     }
                     crate::connect_event(host, Event::AccountSettled { session, attempt }, tx);
                 }
-                SyncAfter::ClaudeConfirm { session, check } => {
-                    let problem = crate::accounts_of(host, CLAUDE).problem;
+                SyncAfter::ClaudeConfirm { kind, session, check } => {
+                    let id = kind.provider_id();
+                    let problem = crate::accounts_of(host, id).problem;
                     if dir.is_none() && ok && !problem {
                         picker_reads::invalidate_non_default(host);
                     }
-                    let has_models = crate::has_models(host, CLAUDE);
+                    let has_models = crate::has_models(host, id);
                     crate::connect_event(host, Event::ClaudeConfirmed { session, check, problem, has_models }, tx);
                 }
                 SyncAfter::RefreshConnection { dir, provider, session, attempt, tries } => {
@@ -420,8 +421,8 @@ pub(crate) fn run_effect(host: &mut dyn ConnectHost, server: &ServerKey, dir: Op
                 reply: ConnectReply::ClaudeTimedOut { session, check },
             });
         }
-        Effect::ClaudeConfirm { session, check } => {
-            catalog::sync_catalogs_with_on(host, server, dir.map(str::to_owned), SyncAfter::ClaudeConfirm { session, check });
+        Effect::ClaudeConfirm { kind, session, check } => {
+            catalog::sync_catalogs_with_on(host, server, dir.map(str::to_owned), SyncAfter::ClaudeConfirm { kind, session, check });
         }
         Effect::Reveal(provider) => {
             let keys: Vec<String> = crate::connection_models(host, &provider).into_iter().map(|m| m.key.into_string()).collect();

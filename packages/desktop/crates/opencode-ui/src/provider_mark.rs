@@ -166,7 +166,7 @@ fn lookup_icon(id: &str) -> Option<&'static Icon> {
     if id.is_empty() {
         return None;
     }
-    if id == "google-ai-plan" { Some(&GOOGLE_AI_PLAN) } else { named_non_synthetic(id) }
+    if id == "google-ai-plan" || id == "antigravity-acp" { Some(&GOOGLE_AI_PLAN) } else { named_non_synthetic(id) }
 }
 
 fn lookup_vendor_icon(vendor: &str) -> Option<&'static Icon> {
@@ -214,7 +214,7 @@ pub fn icon_for(provider_id: &str, canonical: Option<&str>, model_id: Option<&st
 pub fn mark(key: &str) -> &'static Icon {
     let id = key.split(':').next().unwrap_or("");
     let bare = id.strip_prefix("console-").unwrap_or(id);
-    if id == "google-ai-plan" || bare == "google-ai-plan" {
+    if matches!(id, "google-ai-plan" | "antigravity-acp") || matches!(bare, "google-ai-plan" | "antigravity-acp") {
         return &GOOGLE_AI_PLAN;
     }
     named_non_synthetic(id)

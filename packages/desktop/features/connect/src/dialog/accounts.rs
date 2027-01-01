@@ -4,7 +4,7 @@
 use super::connect::connect_transition;
 #[cfg(not(target_arch = "wasm32"))]
 use super::{after_accounts, with_step};
-use super::{AccountAction, CLAUDE, ClaudePhase, Dialog, Effect, Event, Provider, ReturnTo, Step, Transition};
+use super::{AccountAction, ClaudePhase, Dialog, Effect, Event, Provider, ReturnTo, Step, Transition};
 #[cfg(target_arch = "wasm32")]
 use crate::accounts_split::AccountsCoreOps;
 #[cfg(not(target_arch = "wasm32"))]
@@ -121,8 +121,9 @@ fn account_with(d: &Dialog, p: &Provider, action: &AccountAction, connect: &Conn
         Event::RemoveConfirmed(id) if *action == AccountAction::Confirming(id.clone()) => remove(id),
         Event::RemoveRequested(id) if *action == AccountAction::Idle => remove(id),
         Event::AccountAdd => {
-            if p.id == CLAUDE {
-                let step = Step::Claude {
+            if let Some(kind) = super::ExternalCliKind::from_provider(&p.id) {
+                let step = Step::ExternalCli {
+                    kind,
                     back: ReturnTo::Accounts,
                     phase: ClaudePhase::Idle,
                     connect: (ops.clone_conn)(connect),

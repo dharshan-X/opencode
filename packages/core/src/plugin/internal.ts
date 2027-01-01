@@ -6,6 +6,7 @@ import type { Generation } from "./service.js"
 import { httpClient, httpFetch } from "@opencode/util/effect/app-node-platform"
 import { AppProcess } from "@opencode/util/process"
 import { Context, Effect, Scope } from "effect"
+import { AcpAgent } from "../session/acp-agent.js"
 import { Agent } from "../agent.js"
 import { App } from "../app.js"
 import { Artifact } from "../artifact.js"
@@ -193,6 +194,7 @@ const nodes = [
   Ripgrep.node,
   RipgrepBinary.node,
   Automation.node,
+  AcpAgent.node,
   Session.node,
   SessionCompaction.node,
   SessionContext.node,
