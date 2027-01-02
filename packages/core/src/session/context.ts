@@ -35,6 +35,7 @@ import { SkillInstructions } from "../skill/instructions.js"
 import { Tool } from "../tool.js"
 import { modelTools } from "../tool/model-policy.js"
 import { WebSearch } from "../websearch.js"
+import { AcpAgent } from "./acp-agent.js"
 import { SessionCwd } from "./cwd.js"
 import { SessionCwdInstructions } from "./cwd-instructions.js"
 import { AgentNotFoundError } from "./error.js"
@@ -121,6 +122,7 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Se
 const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
+    const acpAgents = yield* AcpAgent.Service
     const agents = yield* Agent.Service
     const builtins = yield* InstructionBuiltIns.Service
     const model = yield* Model.Service
@@ -230,7 +232,8 @@ const layer = Layer.effect(
       const codeModeAgents = agentsFlag && agentsImplementation !== undefined
       const fallbackRef = session.model ?? agent.info.model
       const policyModel = selected?.info ?? (fallbackRef && Model.Info.default(fallbackRef.providerID, fallbackRef.id))
-      const full = (yield* flags.fullCodeMode(policyModel)) && Tool.codeModeAvailable(policy)
+      const isAcp = policyModel !== undefined && (yield* acpAgents.get(policyModel.providerID)) !== undefined
+      const full = !isAcp && (yield* flags.fullCodeMode(policyModel)) && Tool.codeModeAvailable(policy)
       const mode = {
         full,
         agents: codeModeAgents,
@@ -244,6 +247,7 @@ const layer = Layer.effect(
       if (!delegate) available.hidden.add("subagent")
       const snapshot = yield* registry.snapshot(policy, {
         mode,
+        codeMode: !isAcp,
         services,
         // `opencode://` reaches this server's own API, which a confined workspace environment must not.
         api: Context.make(
@@ -372,6 +376,7 @@ export const node = makeLocationNode({
   service: Service,
   layer,
   deps: [
+    AcpAgent.node,
     Agent.node,
     BlobStore.node,
     CodeModeAgents.node,

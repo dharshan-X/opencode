@@ -110,7 +110,16 @@ export const make = (input: {
         mode: AntigravityTranslate.modeForAgent(step.agent.id),
       })
 
-      const prompt = AntigravityTranslate.promptBlocks(step.messages, live.lastMessageID, live.recreated)
+      const hostInstructions =
+        live.recreated && live.mcpBridge
+          ? AntigravityMcpBridge.buildHostInstructions(step.tools?.definitions ?? [])
+          : undefined
+      const prompt = AntigravityTranslate.promptBlocks(
+        step.messages,
+        live.lastMessageID,
+        live.recreated,
+        hostInstructions,
+      )
       if (prompt.blocks.length === 0) {
         live.mcpBridge?.bind(undefined)
         return false

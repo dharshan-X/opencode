@@ -18,6 +18,7 @@ import { Provider } from "@opencode/core/provider"
 import { ReferenceInstructions } from "@opencode/core/reference/instructions"
 import { AbsolutePath } from "@opencode/core/schema"
 import { Session } from "@opencode/core/session"
+import { AcpAgent } from "@opencode/core/session/acp-agent"
 import { SessionContext } from "@opencode/core/session/context"
 import { SkillInstructions } from "@opencode/core/skill/instructions"
 import { Workspace } from "@opencode/core/workspace"
@@ -116,5 +117,26 @@ describe("SessionContext Code Mode API", () => {
         yield* run(sandboxRef, 'try { await fetch("opencode:///api/info") } catch (error) { return error.message }'),
       ).toContain("opencode:// URLs are unavailable in this environment.")
     }),
+  )
+
+  local.effect("keeps full Code Mode disabled for providers registered with AcpAgent", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const acpAgents = yield* AcpAgent.Service
+        const agents = yield* Agent.Service
+        const sessions = yield* Session.Service
+        const context = yield* SessionContext.Service
+        const providerID = Provider.ID.make("openai")
+        yield* acpAgents.register(providerID, { runStep: () => Effect.succeed(false) })
+        yield* agents.transform((editor) => editor.update(Agent.defaultID, (agent) => void (agent.mode = "primary")))
+        const session = yield* sessions.create({
+          location: localRef,
+          model: Model.Ref.make({ providerID, id: Model.ID.make("gpt-5") }),
+        })
+        const selected = yield* context.select(session.id)
+        expect(selected.tools.codeModeCatalog).toBeUndefined()
+        expect(selected.tools.definitions.some((def) => def.name === "execute")).toBe(false)
+      }),
+    ),
   )
 })

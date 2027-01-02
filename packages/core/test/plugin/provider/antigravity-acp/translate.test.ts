@@ -55,6 +55,30 @@ describe("AntigravityTranslate", () => {
       text: "Prior conversation:\nUser: first question\n\nAssistant: first answer\n\nLatest request:",
     })
     expect(replayed.blocks[1]).toEqual({ type: "text", text: "second question" })
+
+    const withHost = AntigravityTranslate.promptBlocks(messages, "m2", false, "<opencode_instructions>hi</opencode_instructions>")
+    expect(withHost.blocks[0]).toEqual({ type: "text", text: "<opencode_instructions>hi</opencode_instructions>" })
+    expect(withHost.blocks[1]).toEqual({ type: "text", text: "second question" })
+
+    const replayedWithHost = AntigravityTranslate.promptBlocks(
+      messages,
+      undefined,
+      true,
+      "<opencode_instructions>hi</opencode_instructions>",
+    )
+    expect(replayedWithHost.blocks[0]).toEqual({ type: "text", text: "<opencode_instructions>hi</opencode_instructions>" })
+    expect(replayedWithHost.blocks[1]).toEqual({
+      type: "text",
+      text: "Prior conversation:\nUser: first question\n\nAssistant: first answer\n\nLatest request:",
+    })
+
+    const empty = AntigravityTranslate.promptBlocks(
+      [{ id: "m2", type: "assistant", content: [{ type: "text", text: "only assistant" }] }] as unknown as SessionMessage.Info[],
+      undefined,
+      false,
+      "<opencode_instructions>hi</opencode_instructions>",
+    )
+    expect(empty.blocks).toEqual([])
   })
 
   test("forwards connected stdio MCP servers and gates HTTP on capability", () => {

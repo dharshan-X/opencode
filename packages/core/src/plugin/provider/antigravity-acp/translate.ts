@@ -197,12 +197,15 @@ export function promptBlocks(
   messages: ReadonlyArray<SessionMessage.Info>,
   lastMessageID: string | undefined,
   includeHistory: boolean,
+  hostInstructions?: string,
 ): { readonly blocks: ContentBlock[]; readonly latestMessageID?: string } {
   const startIndex =
     includeHistory || !lastMessageID ? 0 : messages.findIndex((msg) => msg.id === lastMessageID) + 1
   const slice = startIndex > 0 ? messages.slice(startIndex) : messages
   const pendingUsers = slice.filter((msg): msg is SessionMessage.User => msg.type === "user")
   const latestMessageID = slice[slice.length - 1]?.id ?? lastMessageID
+  const prepend = (blocks: ContentBlock[]): ContentBlock[] =>
+    hostInstructions && blocks.length > 0 ? [{ type: "text", text: hostInstructions }, ...blocks] : blocks
   if (includeHistory && messages.length > 0 && pendingUsers.length < messages.length) {
     const prior = slice
       .slice(0, Math.max(0, slice.length - 1))
@@ -221,10 +224,10 @@ export function promptBlocks(
     const blocks: ContentBlock[] = []
     if (prior) blocks.push({ type: "text", text: `Prior conversation:\n${prior}\n\nLatest request:` })
     if (latest) blocks.push(...userBlocks(latest))
-    return { blocks, latestMessageID }
+    return { blocks: prepend(blocks), latestMessageID }
   }
   const blocks = pendingUsers.flatMap(userBlocks)
-  return { blocks, latestMessageID }
+  return { blocks: prepend(blocks), latestMessageID }
 }
 
 function userBlocks(message: SessionMessage.User): ContentBlock[] {

@@ -109,6 +109,8 @@ export interface SnapshotOptions {
   /** What runs Code Mode's agent() and llm() with `mode.agents`. */
   readonly agents?: CodeModeAgents.Interface
   readonly tools?: Policy
+  /** Set to false for external agents (such as ACP) that cannot call `execute`, exposing all allowed tools directly. */
+  readonly codeMode?: boolean
 }
 
 export interface Interface extends State.Transformable<Editor> {
@@ -621,7 +623,7 @@ const layer = Layer.effect(
         Effect.gen(function* () {
           const policy = input ?? PermissionPolicy.empty
           // Without Code Mode its tools would be unreachable, so expose them as direct tools instead.
-          const codeModeEnabled = codeModeAvailable(policy)
+          const codeModeEnabled = options?.codeMode !== false && codeModeAvailable(policy)
           const mode = options?.mode ?? CodeModeTool.plain
           const data = state.get()
           if (catalogData !== data) {

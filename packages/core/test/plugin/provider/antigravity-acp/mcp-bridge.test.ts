@@ -59,6 +59,82 @@ describe("AntigravityMcpBridge", () => {
     expect(tools[0]!.description?.endsWith("...")).toBe(true)
   })
 
+  test("compacts nested schema descriptions, strips examples/$comment, and keeps verbose subagent schema under 1.2 KB", () => {
+    const [tool] = AntigravityMcpBridge.mcpToolsFromDefinitions([
+      makeDef(
+        "subagent",
+        "Spawns an agent in a child session to work on the specified task. Subagents always run in the background: the call returns immediately with a sessionID, and you receive a background-result message when the child goes idle. Pass sessionID to continue.",
+        {
+          type: "object",
+          $comment: "internal schema note",
+          examples: [{ agent: "explore", description: "Search repo", prompt: "Find callers" }],
+          properties: {
+            agent: {
+              type: "string",
+              description:
+                "The type of specialized agent to use for this task. If the user asks for a subagent by a name that is not one of the available subagents, pick a suitable agent and pass the name through model.",
+            },
+            description: {
+              type: "string",
+              description: "A short 3-5 word label for the task, displayed to the user",
+            },
+            examples: {
+              type: "object",
+              description: "Parameter literally named examples should remain",
+            },
+            model: {
+              type: "string",
+              description:
+                'NEVER set this unless the user explicitly asks for a particular model or variant. It must be a chat model written as "providerID/modelID" or "providerID/modelID#variant". Do not guess the ID.',
+            },
+            prompt: {
+              type: "string",
+              description: "The task for the subagent to perform",
+            },
+            sessionID: {
+              type: "string",
+              description: "Send a follow-up to an existing subagent, running or finished. Omit to start a new one.",
+            },
+          },
+          required: ["agent", "description", "prompt"],
+          additionalProperties: false,
+        },
+      ),
+    ])
+    const schema = tool!.inputSchema as {
+      $comment?: unknown
+      examples?: unknown
+      properties: Record<string, { description?: string }>
+    }
+    expect(schema.$comment).toBeUndefined()
+    expect(schema.examples).toBeUndefined()
+    expect(schema.properties.examples?.description).toBe("Parameter literally named examples should remain")
+    expect(schema.properties.description?.description).toBe("A short 3-5 word label for the task, displayed to the user")
+    for (const prop of Object.values(schema.properties)) {
+      if (prop.description === undefined) continue
+      expect(Buffer.byteLength(prop.description, "utf8")).toBeLessThanOrEqual(
+        AntigravityMcpBridge.MAX_FIELD_DESCRIPTION_BYTES,
+      )
+    }
+    expect(Buffer.byteLength(JSON.stringify(tool), "utf8")).toBeLessThan(1200)
+  })
+
+  test("builds compact host instructions only for exposed allowlisted tools", () => {
+    expect(AntigravityMcpBridge.buildHostInstructions([makeDef("read", "Read"), makeDef("shell", "Shell")])).toBe("")
+    const instructions = AntigravityMcpBridge.buildHostInstructions([
+      makeDef("read", "Read"),
+      makeDef("subagent", "Delegate"),
+      makeDef("opencode_artifact_create", "Create artifact"),
+      makeDef("opencode_artifact_update", "Update artifact"),
+    ])
+    expect(instructions).toContain("<opencode_instructions>")
+    expect(instructions).toContain('The "opencode" MCP server')
+    expect(instructions).toContain("- subagent:")
+    expect(instructions).toContain("- opencode_artifact_create, opencode_artifact_update:")
+    expect(instructions).not.toContain("websearch")
+    expect(instructions).not.toContain("opencode_artifact_delete")
+  })
+
   test("serves bearer-protected loopback HTTP MCP, unwraps quoted keys, and rejects disallowed/unbound calls", async () => {
     const received: Array<{ name: string; input: unknown }> = []
     const defs = [
