@@ -616,6 +616,31 @@ describe("AntigravityAcpPlugin", () => {
       expect(outcomes).toEqual([{ outcome: { outcome: "selected", optionId: "allow" } }])
       expect(toolCalls.some((call) => call.name === "opencode.subagent")).toBe(true)
 
+      const firstPromptText = calls.prompts[0]!.prompt
+        .map((block) => (block.type === "text" ? block.text : ""))
+        .join("\n")
+      expect(firstPromptText).toContain("<opencode_instructions>")
+      expect(firstPromptText).toContain("- subagent:")
+
+      yield* handler!.runStep({
+        ...makeStepInput({
+          session,
+          directory: location.directory,
+          messages: [
+            { id: "u1", type: "user", text: "Use subagent" } as unknown as SessionMessage.Info,
+            { id: "a1", type: "assistant", content: [{ type: "text", text: "done" }] } as unknown as SessionMessage.Info,
+            { id: "u2", type: "user", text: "Follow up" } as unknown as SessionMessage.Info,
+          ],
+        }),
+        tools: toolsSnapshot,
+      })
+
+      const secondPromptText = calls.prompts[1]!.prompt
+        .map((block) => (block.type === "text" ? block.text : ""))
+        .join("\n")
+      expect(secondPromptText).not.toContain("<opencode_instructions>")
+      expect(secondPromptText).toContain("Follow up")
+
       const sessions = yield* Session.Service
       yield* sessions.remove(session.id)
       yield* waitUntil(
