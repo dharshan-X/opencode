@@ -8,7 +8,6 @@ import type { AntigravityProbe } from "./probe.js"
 import type { AntigravityStatus } from "./status.js"
 
 export const ID = Provider.ID.antigravityAcp
-export const PACKAGE = "@opencode/antigravity-acp"
 
 const CatalogModel = Schema.Struct({
   id: Schema.String,
@@ -49,7 +48,7 @@ export const register = Effect.fn("AntigravityProvider.register")(function* (
         id: ID,
         name: "Antigravity (ACP)",
         activation: "auto",
-        package: PACKAGE,
+        package: "",
       },
       models: current.connection ? current.catalog.models.map(toModel) : [],
       sourceConnection: current.connection,
@@ -90,6 +89,7 @@ function toModel(model: CatalogModel): Model.Info {
   return {
     ...defaults,
     name: model.name,
+    package: "",
     limit: { context: 1_000_000, output: 0 },
     capabilities: { tools: true, input: ["text", "image"], output: ["text"] },
     variants: model.efforts.map((effort) => ({ id: Model.VariantID.make(effort), settings: { effort } })),

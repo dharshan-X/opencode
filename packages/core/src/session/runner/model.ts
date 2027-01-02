@@ -2,15 +2,16 @@ export * as SessionRunnerModel from "./model.js"
 
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import type { Model as AIModel } from "@opencode/ai/effect"
-import { Model } from "@opencode/schema/model"
 import { Context, Effect, Layer, Schema } from "effect"
 import type { SessionRequestKind } from "@opencode/plugin/effect/session"
 import { Agent } from "../../agent.js"
 import { Identity } from "../../identity.js"
 import { Integration } from "../../integration.js"
+import { Model } from "../../model.js"
 import { ModelResolver } from "../../model-resolver.js"
 import { PluginHooks } from "../../plugin/hooks.js"
 import { Provider } from "../../provider.js"
+import { AcpAgent } from "../acp-agent.js"
 import { SessionSchema } from "../schema.js"
 import { SessionStore } from "../store.js"
 
@@ -89,6 +90,16 @@ export const resolved = (
   transport: options.transport,
 })
 
+const acpModel = (info: Model.Info) => {
+  const api = { name: "acp", baseURL: "", with: () => api }
+  return {
+    id: info.id,
+    provider: info.providerID,
+    api,
+    capabilities: {},
+  } as unknown as ModelResolver.Resolved["model"]
+}
+
 const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -98,6 +109,9 @@ const layer = Layer.effect(
     const store = yield* SessionStore.Service
     const providers = yield* Provider.Service
     const identities = yield* Identity.Service
+    const models = yield* Model.Service
+    const integrations = yield* Integration.Service
+    const acpAgents = yield* AcpAgent.Service
     // Location plugins populate and filter the catalog asynchronously during layer startup.
     const select = Effect.fn("SessionRunnerModel.select")(function* (
       session: SessionSchema.Info,
@@ -143,6 +157,36 @@ const layer = Layer.effect(
           kind: request.kind,
           model: ref,
         })).model
+        // ACP agents run their own transport in SessionRunnerLLM.runStep and do not load an npm package or AI SDK model.
+        if (request.kind === "primary" && (yield* acpAgents.get(model.providerID))) {
+          const info =
+            model.providerID === ref.providerID && model.id === ref.id
+              ? selected.info
+              : model.providerID === ref.providerID
+                ? yield* models.get(model.providerID, model.id)
+                : undefined
+          if (!info) return yield* new ModelUnavailableError({ providerID: model.providerID, modelID: model.id })
+          const variantID = model.variant === "default" ? undefined : model.variant
+          if (variantID !== undefined && !info.variants?.some((item) => item.id === variantID))
+            return yield* new ModelResolver.VariantUnavailableError({
+              providerID: info.providerID,
+              modelID: info.id,
+              variant: variantID,
+            })
+          const provider = yield* providers.get(info.providerID)
+          const connection = yield* integrations.connection.active(
+            provider?.integrationID ?? Integration.ID.make(info.providerID),
+          )
+          return {
+            model: acpModel(info),
+            ref: model,
+            ...(info.family === undefined ? {} : { family: info.family }),
+            credentialID: connection?.type === "credential" ? connection.id : undefined,
+            capabilities: info.capabilities,
+            cost: info.cost,
+            limit: info.limit,
+          }
+        }
         if (model.providerID === ref.providerID && model.id === ref.id && model.variant === ref.variant)
           return yield* resolver.resolveModel(selected.info, selected.variant)
         // Same provider only: the model may be hidden from the picker, and its credentials and hooks stay the selection's.
@@ -157,5 +201,15 @@ const layer = Layer.effect(
 export const node = makeLocationNode({
   service: Service,
   layer,
-  deps: [ModelResolver.node, Agent.node, PluginHooks.node, SessionStore.node, Provider.node, Identity.node],
+  deps: [
+    ModelResolver.node,
+    Agent.node,
+    PluginHooks.node,
+    SessionStore.node,
+    Provider.node,
+    Identity.node,
+    Model.node,
+    Integration.node,
+    AcpAgent.node,
+  ],
 })

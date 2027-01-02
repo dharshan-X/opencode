@@ -30,6 +30,7 @@ import { Location } from "@opencode/core/location"
 import { Machines } from "@opencode/core/machine/machines"
 import { Mcp } from "@opencode/core/mcp/index"
 import { Model } from "@opencode/core/model"
+import { ModelResolver } from "@opencode/core/model-resolver"
 import { ModelsDev } from "@opencode/core/models-dev"
 import { Npm } from "@opencode/util/npm"
 import { Plugin } from "@opencode/core/plugin"
@@ -148,6 +149,7 @@ export const makePluginTestLayer = (
       ClaudeWebSearch.node,
       Provider.node,
       Model.node,
+      ModelResolver.node,
       ModelsDev.node,
       Command.node,
       InstructionDiscovery.node,

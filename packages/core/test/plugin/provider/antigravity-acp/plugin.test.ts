@@ -5,6 +5,7 @@ import { Flag } from "@opencode/core/flag"
 import { Integration } from "@opencode/core/integration"
 import { Location } from "@opencode/core/location"
 import { Model } from "@opencode/core/model"
+import { ModelResolver } from "@opencode/core/model-resolver"
 import { Permission } from "@opencode/core/permission"
 import { Plugin } from "@opencode/core/plugin"
 import { PluginHost } from "@opencode/core/plugin/host"
@@ -19,6 +20,7 @@ import { SessionEvent } from "@opencode/core/session/event"
 import { SessionMessage } from "@opencode/core/session/message"
 import { SessionRunnerModel } from "@opencode/core/session/runner/model"
 import { SessionSchema } from "@opencode/core/session/schema"
+import { Npm } from "@opencode/util/npm"
 import { describe, expect } from "bun:test"
 import { Deferred, Effect, Fiber, Layer, Stream } from "effect"
 import { testEffect } from "../../../lib/effect"
@@ -74,12 +76,33 @@ const denyPermissionLayer = makePermissionLayer((input) =>
   ),
 )
 
+const npmAddCalls: string[] = []
+const npmSpyLayer = Layer.succeed(
+  Npm.Service,
+  Npm.Service.of({
+    add: (name) =>
+      Effect.sync(() => {
+        npmAddCalls.push(name)
+        return { directory: "", name }
+      }),
+    resolve: (name) => Effect.succeed({ directory: "", name }),
+    check: () => Effect.succeed(false),
+    update: (name) => Effect.succeed({ directory: "", name }),
+    follows: () => Effect.succeed(false),
+    reject: () => Effect.succeed(false),
+    which: () => Effect.undefined,
+  }),
+)
+
 const it = testEffect(makePluginTestLayer(undefined, undefined, [Flag.node.replace(flagLayer(true))]))
 const itDisabled = testEffect(makePluginTestLayer(undefined, undefined, [Flag.node.replace(flagLayer(false))]))
 const itPending = testEffect(
   makePluginTestLayer(pendingPermissionLayer, undefined, [Flag.node.replace(flagLayer(true))]),
 )
 const itDeny = testEffect(makePluginTestLayer(denyPermissionLayer, undefined, [Flag.node.replace(flagLayer(true))]))
+const itNpmSpy = testEffect(
+  makePluginTestLayer(undefined, undefined, [Flag.node.replace(flagLayer(true)), Npm.node.replace(npmSpyLayer)]),
+)
 
 const addPlugin = Effect.fn(function* (io: AntigravityIO.Interface) {
   const registry = AntigravitySessions.registry()
@@ -440,6 +463,67 @@ describe("AntigravityAcpPlugin", () => {
       const attached = yield* registry.attach({ io, storage: host.storage })
       yield* waitUntil(attached.read(session.id).pipe(Effect.map((stored) => stored === undefined)))
       expect(yield* attached.read(session.id)).toBeUndefined()
+    }),
+  )
+
+  itNpmSpy.effect("resolves primary ACP models without npm install and skips non-primary/fallback", () =>
+    Effect.gen(function* () {
+      npmAddCalls.length = 0
+      const { io } = createFakeIO()
+      yield* addPlugin(io)
+      yield* connectIntegration
+
+      const models = yield* Model.Service
+      yield* waitUntil(
+        models.get(AntigravityProvider.ID, Model.ID.make("gemini-helium")).pipe(Effect.map((m) => m !== undefined)),
+      )
+      const registered = yield* models.get(AntigravityProvider.ID, Model.ID.make("gemini-helium"))
+      expect(registered?.package).toBe("")
+
+      const resolver = yield* ModelResolver.Service
+      expect(yield* resolver.fallback()).toBeUndefined()
+
+      const runnerModels = yield* SessionRunnerModel.Service
+      const { session } = yield* createSession
+      const primaryRef = Model.Ref.make({
+        providerID: AntigravityProvider.ID,
+        id: Model.ID.make("gemini-helium"),
+        variant: Model.VariantID.make("medium"),
+      })
+      const resolved = yield* runnerModels.resolve(
+        { ...session, model: primaryRef },
+        () => models.available(),
+        { kind: "primary", agent: Agent.ID.make("build") },
+      )
+      expect(resolved.ref).toEqual(primaryRef)
+      expect(resolved.cost).toEqual([])
+      expect(resolved.credentialID).toBeDefined()
+      expect(resolved.model.api.name).toBe("acp")
+
+      const badVariant = yield* runnerModels
+        .resolve(
+          {
+            ...session,
+            model: Model.Ref.make({
+              providerID: AntigravityProvider.ID,
+              id: Model.ID.make("gemini-helium"),
+              variant: Model.VariantID.make("nonexistent"),
+            }),
+          },
+          () => models.available(),
+          { kind: "primary", agent: Agent.ID.make("build") },
+        )
+        .pipe(Effect.flip)
+      expect(badVariant._tag).toBe("SessionRunnerModel.VariantUnavailableError")
+
+      const titleError = yield* runnerModels
+        .resolve({ ...session, model: primaryRef }, () => models.available(), {
+          kind: "title",
+          agent: Agent.ID.make("title"),
+        })
+        .pipe(Effect.flip)
+      expect(titleError._tag).toBe("SessionRunnerModel.UnsupportedPackageError")
+      expect(npmAddCalls).toEqual([])
     }),
   )
 })
