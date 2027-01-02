@@ -18,6 +18,7 @@ import type { SessionRunner } from "../../../session/runner/index.js"
 import { createStreamEventPublisher } from "../../../session/runner/publish-stream-event.js"
 import { SessionUsage } from "../../../session/usage.js"
 import type { AntigravityIO } from "./io.js"
+import { AntigravityMcpBridge } from "./mcp-bridge.js"
 import { AntigravityProbe } from "./probe.js"
 import { AntigravityProvider } from "./provider.js"
 import type { AntigravitySessions, LiveSession } from "./sessions.js"
@@ -58,12 +59,24 @@ export const make = (input: {
 
       const cwd = step.cwd?.absolute ?? AbsolutePath.make(input.defaultDirectory)
       const connectedMcp = yield* readConnectedMcp(input.mcp, input.config)
+      const context = yield* Effect.context<never>()
+      const run = Effect.runPromiseWith(context)
+      const bridgeTurn: AntigravityMcpBridge.TurnBinding | undefined = step.tools
+        ? {
+            sessionID: step.session.id,
+            agent: step.agent.id,
+            assistantMessageID: step.assistantMessageID,
+            snapshot: step.tools,
+            run,
+          }
+        : undefined
       const live = yield* input.sessions
         .acquire({
           sessionID: step.session.id,
           executable,
           cwd,
           mcpServers: (capabilities) => AntigravityTranslate.mcpServers(connectedMcp, capabilities),
+          ...(bridgeTurn ? { bridgeTurn } : {}),
         })
         .pipe(
           Effect.mapError((error) => {
@@ -98,7 +111,10 @@ export const make = (input: {
       })
 
       const prompt = AntigravityTranslate.promptBlocks(step.messages, live.lastMessageID, live.recreated)
-      if (prompt.blocks.length === 0) return false
+      if (prompt.blocks.length === 0) {
+        live.mcpBridge?.bind(undefined)
+        return false
+      }
 
       const started = yield* Clock.currentTimeMillis
       const publisher = createStreamEventPublisher(input.bus, {
@@ -111,8 +127,6 @@ export const make = (input: {
         started,
       })
 
-      const context = yield* Effect.context<never>()
-      const run = Effect.runPromiseWith(context)
       const openTools = new Map<string, { name: string; kind: ToolKind | null | undefined; settled: boolean }>()
       let textOpen = false
       let reasoningOpen = false
@@ -158,7 +172,7 @@ export const make = (input: {
           await ensureTextClosed()
           await ensureReasoningClosed()
           const id = update.toolCallId
-          const name = AntigravityTranslate.toolName(update.kind, update.title)
+          const name = AntigravityTranslate.toolName(update.kind, update.title, update.rawInput)
           openTools.set(id, { name, kind: update.kind, settled: false })
           await run(
             publisher.publish({
@@ -185,7 +199,7 @@ export const make = (input: {
         if (update.sessionUpdate === "tool_call_update") {
           const id = update.toolCallId
           const existing = openTools.get(id)
-          const name = existing?.name ?? AntigravityTranslate.toolName(update.kind, update.title)
+          const name = existing?.name ?? AntigravityTranslate.toolName(update.kind, update.title, update.rawInput)
           if (!existing) {
             await ensureTextClosed()
             await ensureReasoningClosed()
@@ -218,6 +232,17 @@ export const make = (input: {
         request: Parameters<AntigravitySessions.ActiveTurn["onPermission"]>[0],
       ): Promise<RequestPermissionResponse> => {
         if (cancelled) return AntigravityTranslate.cancelledPermission()
+        // OpenCode's own MCP bridge enforces Permission.Service inside Tool.Snapshot.execute; skip duplicate outer prompts (cf. t3code#38806).
+        if (
+          live.mcpBridge &&
+          AntigravityTranslate.isInternalMcpCall(
+            AntigravityMcpBridge.SERVER_NAME,
+            request.toolCall.rawInput,
+            request.toolCall.title,
+          )
+        ) {
+          return AntigravityTranslate.pickPermissionOption(request.options, "allow")
+        }
         const assertInput = AntigravityTranslate.permissionInput(request, {
           sessionID: step.session.id,
           agent: step.agent.id,
@@ -281,6 +306,7 @@ export const make = (input: {
         Effect.ensuring(
           Effect.sync(() => {
             live.turn = undefined
+            live.mcpBridge?.bind(undefined)
           }),
         ),
         Effect.tapError((error) =>

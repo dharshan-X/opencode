@@ -526,4 +526,106 @@ describe("AntigravityAcpPlugin", () => {
       expect(npmAddCalls).toEqual([])
     }),
   )
+
+  itDeny.effect("registers internal opencode MCP bridge on HTTP-capable agy and avoids duplicate permission prompts", () =>
+    Effect.gen(function* () {
+      const outcomes: unknown[] = []
+      const { io, calls } = createFakeIO({
+        mcpHttp: true,
+        onPrompt: async ({ params, update, requestPermission }) => {
+          const mcpRaw = {
+            ServerName: "opencode",
+            ToolName: "subagent",
+            Arguments: { prompt: "help" },
+          }
+          await update({
+            sessionId: params.sessionId,
+            update: {
+              sessionUpdate: "tool_call",
+              toolCallId: "tc-mcp",
+              kind: "other",
+              title: "call_mcp_tool",
+              status: "in_progress",
+              rawInput: mcpRaw,
+            },
+          })
+          const result = await requestPermission({
+            sessionId: params.sessionId,
+            toolCall: {
+              toolCallId: "tc-mcp",
+              kind: "other",
+              title: "call_mcp_tool",
+              status: "pending",
+              rawInput: mcpRaw,
+            },
+            options: [
+              { optionId: "allow", name: "Allow", kind: "allow_once" },
+              { optionId: "deny", name: "Deny", kind: "reject_once" },
+            ],
+          })
+          outcomes.push(result)
+          await update({
+            sessionId: params.sessionId,
+            update: {
+              sessionUpdate: "tool_call_update",
+              toolCallId: "tc-mcp",
+              status: "completed",
+              content: [{ type: "content", content: { type: "text", text: "done" } }],
+            },
+          })
+          return { stopReason: "end_turn" }
+        },
+      })
+      const registry = yield* addPlugin(io)
+      yield* connectIntegration
+      const bus = yield* Bus.Service
+      const toolCalls: Array<{ name?: string }> = []
+      yield* bus.subscribe([SessionEvent.Tool.Input.Started]).pipe(
+        Stream.runForEach((evt) => Effect.sync(() => void toolCalls.push(evt.data as { name?: string }))),
+        Effect.forkScoped({ startImmediately: true }),
+      )
+
+      const acpAgents = yield* AcpAgent.Service
+      const handler = yield* acpAgents.get(AntigravityProvider.ID)
+      const { session, location } = yield* createSession
+      const toolsSnapshot = {
+        definitions: [{ type: "tool", name: "subagent", description: "Launch subagent", inputSchema: { type: "object" } }],
+        execute: () => Effect.succeed({ content: [{ type: "text" as const, text: "ok" }] }),
+      } as unknown as NonNullable<AcpAgent.StepInput["tools"]>
+
+      yield* handler!.runStep({
+        ...makeStepInput({
+          session,
+          directory: location.directory,
+          messages: [{ id: "u1", type: "user", text: "Use subagent" } as unknown as SessionMessage.Info],
+        }),
+        tools: toolsSnapshot,
+      })
+
+      const sessionMcp = calls.mcpServers[calls.mcpServers.length - 1] as Array<{
+        type?: string
+        name?: string
+        url?: string
+        headers?: Array<{ name: string; value: string }>
+      }>
+      const opencodeServer = sessionMcp.find((server) => server.name === "opencode")
+      expect(opencodeServer?.type).toBe("http")
+      expect(opencodeServer?.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/)
+      expect(opencodeServer?.headers?.[0]?.name).toBe("Authorization")
+      // Even under itDeny (outer permission layer blocks everything), internal opencode MCP calls pass straight to snapshot.execute.
+      expect(outcomes).toEqual([{ outcome: { outcome: "selected", optionId: "allow" } }])
+      expect(toolCalls.some((call) => call.name === "opencode.subagent")).toBe(true)
+
+      const sessions = yield* Session.Service
+      yield* sessions.remove(session.id)
+      yield* waitUntil(
+        Effect.promise(() =>
+          fetch(opencodeServer!.url!, { method: "POST", body: "{}" })
+            .then(() => false)
+            .catch(() => true),
+        ),
+      )
+      yield* Effect.promise(() => registry.close())
+    }),
+  )
 })

@@ -82,4 +82,26 @@ describe("AntigravityTranslate", () => {
       },
     ])
   })
+
+  test("unwraps quoted MCP keys and extracts MCP server/tool identity", () => {
+    const raw = {
+      ServerName: "opencode",
+      ToolName: "subagent",
+      Arguments: { prompt: "check", '"mAP50-95"': { '"inner@key"': 1 } },
+    }
+    expect(AntigravityTranslate.resolveMcpIdentity(raw, "call_mcp_tool")).toEqual({
+      server: "opencode",
+      tool: "subagent",
+      args: { prompt: "check", "mAP50-95": { "inner@key": 1 } },
+    })
+    expect(AntigravityTranslate.isInternalMcpCall("opencode", raw, "call_mcp_tool")).toBe(true)
+    expect(AntigravityTranslate.isInternalMcpCall("opencode", undefined, "Running mcp_opencode_question")).toBe(true)
+    expect(AntigravityTranslate.isInternalMcpCall("opencode", undefined, "Running mcp_other_search")).toBe(false)
+    expect(AntigravityTranslate.toolName("other", "call_mcp_tool", raw)).toBe("opencode.subagent")
+    expect(AntigravityTranslate.toolInputRecord("call_mcp_tool", raw, undefined)).toEqual({
+      prompt: "check",
+      "mAP50-95": { "inner@key": 1 },
+      title: "call_mcp_tool",
+    })
+  })
 })

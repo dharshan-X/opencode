@@ -343,6 +343,7 @@ const layer = Layer.effect(
             agent: checked.agent,
             model: checked.model,
             messages: checked.messages,
+            tools: checked.tools,
             cwd: yield* cwd.current(sessionID),
             assistantMessageID,
             interruption,
