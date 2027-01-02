@@ -9,11 +9,29 @@ if [ -f "$HOME/.bashrc" ]; then
   sed -i '/case \$- in/,/esac/d' "$HOME/.bashrc" 2>/dev/null || true
 fi
 
-export BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
+# Default to $HOME/.bun when BUN_INSTALL is unset or points to a non-writable system prefix (e.g. /usr/local/bun).
+BUN_INSTALL="${BUN_INSTALL:-$HOME/.bun}"
+if [ -d "$BUN_INSTALL/bin" ]; then
+  [ -w "$BUN_INSTALL/bin" ] || BUN_INSTALL="$HOME/.bun"
+elif [ -d "$BUN_INSTALL" ]; then
+  [ -w "$BUN_INSTALL" ] || BUN_INSTALL="$HOME/.bun"
+else
+  BUN_PARENT="$BUN_INSTALL"
+  while [ ! -e "$BUN_PARENT" ] && [ "$BUN_PARENT" != "/" ]; do
+    BUN_PARENT="$(dirname "$BUN_PARENT")"
+  done
+  [ -w "$BUN_PARENT" ] || BUN_INSTALL="$HOME/.bun"
+fi
+export BUN_INSTALL
 export PATH="$BUN_INSTALL/bin:$PATH"
 
 if [ -f "$HOME/.bashrc" ]; then
-  grep -qxF 'export BUN_INSTALL="$HOME/.bun"' "$HOME/.bashrc" || echo 'export BUN_INSTALL="$HOME/.bun"' >> "$HOME/.bashrc"
+  if [ "$BUN_INSTALL" = "$HOME/.bun" ]; then
+    grep -qxF 'export BUN_INSTALL="$HOME/.bun"' "$HOME/.bashrc" || echo 'export BUN_INSTALL="$HOME/.bun"' >> "$HOME/.bashrc"
+  else
+    printf -v BUN_INSTALL_EXPORT 'export BUN_INSTALL=%q' "$BUN_INSTALL"
+    grep -qxF "$BUN_INSTALL_EXPORT" "$HOME/.bashrc" || echo "$BUN_INSTALL_EXPORT" >> "$HOME/.bashrc"
+  fi
   grep -qxF 'export PATH="$BUN_INSTALL/bin:$PATH"' "$HOME/.bashrc" || echo 'export PATH="$BUN_INSTALL/bin:$PATH"' >> "$HOME/.bashrc"
 fi
 
