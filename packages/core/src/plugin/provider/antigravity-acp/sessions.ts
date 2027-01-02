@@ -10,6 +10,7 @@ import type {
 import type { Context } from "@opencode/plugin/effect/plugin"
 import { Effect, Option, Schema } from "effect"
 import type { AntigravityIO } from "./io.js"
+import { AntigravityMcpBridge } from "./mcp-bridge.js"
 import { AntigravityProbe } from "./probe.js"
 import { AntigravityTranslate } from "./translate.js"
 
@@ -36,6 +37,7 @@ export interface LiveSession {
   readonly handle: AntigravityIO.Handle
   readonly probe: AntigravityProbe.Result
   readonly capabilities?: AgentCapabilities
+  readonly mcpBridge?: AntigravityMcpBridge.Bridge
   recreated: boolean
   modelID?: string
   effort?: string
@@ -50,6 +52,7 @@ export interface AcquireInput {
   readonly executable: string
   readonly cwd: string
   readonly mcpServers: (capabilities: AgentCapabilities | undefined) => readonly McpServer[]
+  readonly bridgeTurn?: AntigravityMcpBridge.TurnBinding
 }
 
 export interface Interface {
@@ -80,6 +83,7 @@ export function registry(): Registry {
     if (!entry) return
     live.delete(sessionID)
     if (entry.idleTimer) clearTimeout(entry.idleTimer)
+    await entry.mcpBridge?.close().catch(() => undefined)
     await entry.handle.close().catch(() => undefined)
   }
 
@@ -114,6 +118,7 @@ export function registry(): Registry {
           if (existing && existing.cwd === input.cwd) {
             clearIdle(existing)
             existing.recreated = false
+            if (input.bridgeTurn) existing.mcpBridge?.bind(input.bridgeTurn)
             return existing
           }
           if (existing) yield* Effect.promise(() => closeEntry(input.sessionID))
@@ -151,14 +156,32 @@ export function registry(): Registry {
           }).pipe(Effect.tapError(() => Effect.promise(() => handle.close())))
 
           const capabilities = init.agentCapabilities
-          const mcpServers = [...input.mcpServers(capabilities)]
+          const mcpBridge =
+            capabilities?.mcpCapabilities?.http === true && input.bridgeTurn
+              ? yield* Effect.tryPromise({
+                  try: () => AntigravityMcpBridge.start(input.bridgeTurn!.snapshot.definitions),
+                  catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+                }).pipe(Effect.tapError(() => Effect.promise(() => handle.close())))
+              : undefined
+          mcpBridge?.bind(input.bridgeTurn)
+          const mcpServers = [
+            ...input.mcpServers(capabilities),
+            ...(mcpBridge ? [mcpBridge.serverConfig()] : []),
+          ]
           const opened = yield* openOrResume({
             handle,
             cwd: input.cwd,
             mcpServers,
             capabilities,
             stored,
-          }).pipe(Effect.tapError(() => Effect.promise(() => handle.close())))
+          }).pipe(
+            Effect.tapError(() =>
+              Effect.promise(async () => {
+                await mcpBridge?.close().catch(() => undefined)
+                await handle.close().catch(() => undefined)
+              }),
+            ),
+          )
 
           const entry: LiveSession = {
             sessionID: input.sessionID,
@@ -167,6 +190,7 @@ export function registry(): Registry {
             handle,
             probe: opened.probe,
             capabilities,
+            ...(mcpBridge ? { mcpBridge } : {}),
             recreated: opened.recreated,
             modelID: opened.recreated ? opened.probe.currentModelID : (stored?.modelID ?? opened.probe.currentModelID),
             effort: opened.recreated ? opened.probe.currentEffort : (stored?.effort ?? opened.probe.currentEffort),
@@ -183,6 +207,7 @@ export function registry(): Registry {
             const entry = live.get(sessionID)
             if (!entry) return
             entry.turn = undefined
+            entry.mcpBridge?.bind(undefined)
             scheduleIdle(entry)
           })
 

@@ -39,7 +39,55 @@ export function toolResources(locations: readonly ToolCallLocation[] | null | un
   return title ? [title] : ["*"]
 }
 
-export function toolName(kind: ToolKind | null | undefined, title: string | null | undefined): string {
+/**
+ * Antigravity `call_mcp_tool` sometimes wraps non-identifier JSON keys in literal double quotes
+ * (e.g. `"\"mAP50-95\""` -> `"mAP50-95"`, cf. t3code#66499).
+ */
+export function unwrapQuotedKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(unwrapQuotedKeys)
+  if (!isRecord(value)) return value
+  const out: Record<string, unknown> = {}
+  for (const [key, entry] of Object.entries(value)) {
+    const clean =
+      key.length >= 2 && key.startsWith('"') && key.endsWith('"') ? key.slice(1, -1) : key
+    if (clean in out && clean !== key) continue
+    out[clean] = unwrapQuotedKeys(entry)
+  }
+  return out
+}
+
+export function resolveMcpIdentity(
+  rawInput: unknown,
+  title: string | null | undefined,
+): { readonly server: string; readonly tool: string; readonly args?: unknown } | undefined {
+  if (isRecord(rawInput) && typeof rawInput.ServerName === "string" && typeof rawInput.ToolName === "string") {
+    return {
+      server: rawInput.ServerName,
+      tool: rawInput.ToolName,
+      ...(rawInput.Arguments === undefined ? {} : { args: unwrapQuotedKeys(rawInput.Arguments) }),
+    }
+  }
+  if (!title) return undefined
+  const prefixed = /\bmcp_([a-zA-Z0-9-]+)_([a-zA-Z0-9_-]+)/.exec(title)
+  if (prefixed) return { server: prefixed[1]!, tool: prefixed[2]! }
+  return undefined
+}
+
+export function isInternalMcpCall(
+  serverName: string,
+  rawInput: unknown,
+  title: string | null | undefined,
+): boolean {
+  return resolveMcpIdentity(rawInput, title)?.server === serverName
+}
+
+export function toolName(
+  kind: ToolKind | null | undefined,
+  title: string | null | undefined,
+  rawInput?: unknown,
+): string {
+  const mcp = resolveMcpIdentity(rawInput, title)
+  if (mcp) return `${mcp.server}.${mcp.tool}`
   if (kind) return `agy.${kind}`
   if (title) return "agy.tool"
   return "agy.tool"
@@ -50,11 +98,13 @@ export function toolInputRecord(
   rawInput: unknown,
   locations: readonly ToolCallLocation[] | null | undefined,
 ): Record<string, unknown> {
-  const base: Record<string, unknown> = isRecord(rawInput)
-    ? { ...rawInput }
-    : rawInput === undefined
+  const mcp = resolveMcpIdentity(rawInput, title)
+  const source = mcp?.args !== undefined ? mcp.args : rawInput
+  const base: Record<string, unknown> = isRecord(source)
+    ? { ...source }
+    : source === undefined
       ? {}
-      : { input: rawInput }
+      : { input: source }
   if (title && base.title === undefined) base.title = title
   if (locations && locations.length > 0 && base.locations === undefined) base.locations = locations
   return base

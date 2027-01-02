@@ -3,6 +3,7 @@ export * as AcpAgent from "./acp-agent.js"
 import { makeLocationNode } from "@opencode/util/effect/app-node"
 import { Context, Effect, Layer, Scope } from "effect"
 import type { Provider } from "../provider.js"
+import type { Tool } from "../tool.js"
 import type { SessionContext } from "./context.js"
 import type { SessionCwd } from "./cwd.js"
 import type { SessionMessage } from "./message.js"
@@ -15,6 +16,7 @@ export interface StepInput {
   readonly agent: SessionContext.Loaded["agent"]
   readonly model: SessionRunnerModel.Resolved
   readonly messages: SessionContext.Loaded["messages"]
+  readonly tools?: Tool.Snapshot
   readonly cwd?: SessionCwd.Resolved | undefined
   readonly assistantMessageID: SessionMessage.ID
   readonly interruption?: () => "user" | "shutdown" | undefined
